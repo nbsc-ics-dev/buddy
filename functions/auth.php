@@ -1,9 +1,6 @@
 <?php
 
-// ------------------------------------------------------
 // Login
-// ------------------------------------------------------
-
 function loginUser($pdo, $login, $password)
 {
     $sql = "
@@ -68,10 +65,7 @@ function loginUser($pdo, $login, $password)
     return true;
 }
 
-// ------------------------------------------------------
 // Authentication
-// ------------------------------------------------------
-
 function requireLogin()
 {
     if (!isset($_SESSION['user_id'])) {
@@ -93,11 +87,7 @@ function requireRole($role)
     }
 }
 
-
-// ------------------------------------------------------
 // Logout
-// ------------------------------------------------------
-
 function logoutUser($pdo)
 {
     // Log logout activity
@@ -124,4 +114,5 @@ function logoutUser($pdo)
         session_destroy();
     }
 }
+
 ?>
