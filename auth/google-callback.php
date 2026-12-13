@@ -39,26 +39,34 @@ if (isset($_GET['code'])) {
                 exit;
             }
 
-            // 6. Set Sessions
+            // 6. Set Sessions (Including ID mapping for student/faculty)
             $_SESSION['user_id'] = $user['user_id'];
             $_SESSION['user_email'] = $user['user_email'];
             $_SESSION['user_role'] = $user['user_role'];
+            
+            // Ensure these are set so features like Evaluation bookmarks work
+            if (!empty($user['faculty_id'])) $_SESSION['faculty_id'] = $user['faculty_id'];
+            if (!empty($user['student_id'])) $_SESSION['student_id'] = $user['student_id'];
 
             // Log Activity
             logActivity($pdo, $user['user_id'], $user['user_email'], 'login-google', 'success');
 
-            // 7. Redirect based on Role
-            if ($user['user_role'] === 'admin' || $user['user_role'] === 'manager') {
+            // 7. Redirect based on Role (Aligned with index.php)
+            if ($user['user_role'] === 'admin') {
+                header('Location: ' . BASE_URL . '/app/admin/index.php');
+            } else if ($user['user_role'] === 'manager') {
                 header('Location: ' . BASE_URL . '/app/manager/index.php');
+            } else if ($user['user_role'] === 'faculty') {
+                header('Location: ' . BASE_URL . '/faculty');
             } else {
-                header('Location: ' . BASE_URL . '/app/user/index.php'); // Or student/faculty dashboard
+                header('Location: ' . BASE_URL . '/student');
             }
             exit;
 
         } else {
             // 8. User doesn't exist in our DB
             $_SESSION['alert'] = 'No account found for this Google email. Please contact the administrator.';
-            header('Location: ' . BASE_URL . '/app/auth/login.php');
+            header('Location: ' . BASE_URL . '/auth/login.php');
             exit;
         }
     }
@@ -67,5 +75,4 @@ if (isset($_GET['code'])) {
 $_SESSION['alert'] = 'Google authentication failed or was cancelled.';
 header('Location: ' . BASE_URL . '/auth/login.php');
 exit;
-
 ?>
