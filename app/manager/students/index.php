@@ -488,7 +488,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     <span class="material-icons" aria-hidden="true">person_add</span>
                     Add Student
                 </a>
-                <a class="btn secondary" href="../import-students.php">
+                <a class="btn secondary" href="import-students.php">
                     <span class="material-icons" aria-hidden="true">upload_file</span>
                     Import CSV
                 </a>
