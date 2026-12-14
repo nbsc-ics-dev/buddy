@@ -6,6 +6,33 @@ requireRole('admin');
 requireCsrfToken();
 
 // ---------------------------------------------------------------
+// Handle End Session Request
+// ---------------------------------------------------------------
+if (($_GET['action'] ?? '') === 'end_session' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $sessionId = (int) ($_POST['session_id'] ?? 0);
+    
+    if ($sessionId > 0) {
+        try {
+            $stmt = $pdo->prepare("
+                UPDATE user_sessions 
+                SET session_end = CURRENT_TIMESTAMP, 
+                    session_duration = TIMESTAMPDIFF(SECOND, session_start, CURRENT_TIMESTAMP)
+                WHERE session_id = ? AND session_end IS NULL
+            ");
+            $stmt->execute([$sessionId]);
+            
+            logActivity($pdo, $_SESSION['user_id'], $_SESSION['user_email'] ?? null, 'admin-force-end-session', 'success');
+            $_SESSION['alert'] = 'Session ended successfully.';
+        } catch (PDOException $e) {
+            $_SESSION['alert'] = 'Error ending session: ' . $e->getMessage();
+        }
+    }
+    
+    header('Location: index.php?section=user-sessions');
+    exit;
+}
+
+// ---------------------------------------------------------------
 // Request state
 // ---------------------------------------------------------------
 $validSections = ['overview', 'activity-logs', 'user-sessions'];
@@ -27,7 +54,7 @@ $rangeSqlMap = [
 $rangeSql = $rangeSqlMap[$range];
 $rangeLabels = ['7d' => 'Last 7 days', '30d' => 'Last 30 days', 'all' => 'All time'];
 
-// Activity log filters (all-time is default; specific dates optional)
+// Activity log filters
 $logFilter = $_GET['log_filter'] ?? 'all';
 $logFrom   = $_GET['log_from'] ?? '';
 $logTo     = $_GET['log_to'] ?? '';
@@ -62,7 +89,6 @@ function fmtDuration(int $seconds): string {
     return sprintf('%02d hr %02d min %02d sec', $h, $m, $s);
 }
 
-// "update-student" -> "Update Student"
 function prettyAction(string $action): string {
     return ucwords(trim(str_replace(['-', '_'], ' ', $action)));
 }
@@ -75,10 +101,17 @@ $roleColors = [
 ];
 
 // ---------------------------------------------------------------
-// Counts used on every tab (tab badges)
+// OPTIMIZATION: Consolidated Global Counts
+// Single query to grab Active Sessions & Total Logs instead of two
 // ---------------------------------------------------------------
-$activeSessions = (int) $pdo->query("SELECT COUNT(*) FROM user_sessions WHERE session_end IS NULL")->fetchColumn();
-$totalLogs      = (int) $pdo->query("SELECT COUNT(*) FROM activity_logs")->fetchColumn();
+$globalStats = $pdo->query("
+    SELECT 
+        (SELECT COUNT(*) FROM user_sessions WHERE session_end IS NULL) AS active_sessions,
+        (SELECT COUNT(*) FROM activity_logs) AS total_logs
+")->fetch(PDO::FETCH_ASSOC);
+
+$activeSessions = (int) $globalStats['active_sessions'];
+$totalLogs      = (int) $globalStats['total_logs'];
 
 // ---------------------------------------------------------------
 // Section data
@@ -116,7 +149,7 @@ if ($section === 'overview') {
     }
     $maxDaily = max(1, max($last7Days));
 
-    // Top activities: "update-student-ID-12" and "update-student-ID-40" count as one "update-student"
+    // Top activities
     $rangeWhere = $rangeSql !== '' ? "WHERE $rangeSql" : '';
     $stmt = $pdo->query("
         SELECT
@@ -191,6 +224,7 @@ if ($section === 'overview') {
     $stmt->execute($params);
     $matchCount = (int) $stmt->fetchColumn();
 
+    // OPTIMIZATION: Added LIMIT to prevent massive page loads
     $stmt = $pdo->prepare("SELECT * FROM activity_logs $whereSql ORDER BY activity_log_created_at DESC LIMIT 100");
     $stmt->execute($params);
     $activities = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -199,6 +233,7 @@ if ($section === 'overview') {
 
 } elseif ($section === 'user-sessions') {
 
+    // OPTIMIZATION: Added LIMIT to active sessions
     $stmt = $pdo->query("
         SELECT
             us.session_id,
@@ -213,6 +248,7 @@ if ($section === 'overview') {
         INNER JOIN users u ON us.user_id = u.user_id
         WHERE us.session_end IS NULL
         ORDER BY us.session_start DESC
+        LIMIT 100
     ");
     $sessions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -248,7 +284,7 @@ $statusClassFor = function ($status): string {
             --radius: 0;
         }
 
-        * { box-sizing: border-box;   }
+        * { box-sizing: border-box; }
 
         body {
             margin: 0;
@@ -260,7 +296,6 @@ $statusClassFor = function ($status): string {
 
         a { color: var(--primary); }
 
-        /* ---------- App bar (level 1) ---------- */
         .app-bar {
             display: flex;
             align-items: center;
@@ -271,19 +306,10 @@ $statusClassFor = function ($status): string {
             color: #fff;
         }
 
-        .app-bar h1 {
-            font-size: 1.125rem;
-            font-weight: 500;
-            margin: 0;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
+        .app-bar h1 { font-size: 1.125rem; font-weight: 500; margin: 0; display: flex; align-items: center; gap: 10px; }
         .app-bar form { margin: 0; }
         .app-bar .material-icons { font-size: 20px; }
 
-        /* ---------- Tabs (level 2) ---------- */
         .tabbar {
             background: var(--surface);
             border-bottom: 1px solid var(--border);
@@ -331,34 +357,15 @@ $statusClassFor = function ($status): string {
 
         .tabs a.active .tab-count { background: #e3f0fc; color: var(--primary); }
 
-        /* ---------- Page ---------- */
         main {
             max-width: 1240px;
             margin: 0 auto;
             padding: 28px 24px 56px;
         }
 
-        .page-head {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: flex-end;
-            justify-content: space-between;
-            gap: 16px;
-            margin-bottom: 24px;
-        }
-
-        .page-head h2 {
-            font-size: 1.5rem;
-            font-weight: 600;
-            margin: 0;
-            line-height: 1.2;
-        }
-
-        .page-head p {
-            margin: 4px 0 0;
-            font-size: .875rem;
-            color: var(--muted);
-        }
+        .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+        .page-head h2 { font-size: 1.5rem; font-weight: 600; margin: 0; line-height: 1.2; }
+        .page-head p { margin: 4px 0 0; font-size: .875rem; color: var(--muted); }
 
         .btn {
             display: inline-flex;
@@ -383,7 +390,9 @@ $statusClassFor = function ($status): string {
         .btn.on-dark { background: transparent; border-color: rgba(255,255,255,.6); }
         .btn.on-dark:hover { background: rgba(255,255,255,.12); border-color: #fff; }
 
-        /* Segmented control (range) */
+        .btn.danger { background: transparent; border-color: transparent; color: var(--danger); padding: 4px 8px; }
+        .btn.danger:hover { background: #fdecea; color: var(--danger); border-color: transparent; }
+
         .segmented { display: inline-flex; border: 1px solid var(--border); background: var(--surface); }
         .segmented a {
             padding: 7px 14px;
@@ -397,7 +406,6 @@ $statusClassFor = function ($status): string {
         .segmented a:hover { background: #f7f8fa; color: var(--text); }
         .segmented a.active { background: var(--primary); color: #fff; }
 
-        /* ---------- KPI cards (level 3: biggest numbers) ---------- */
         .kpi-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -417,192 +425,62 @@ $statusClassFor = function ($status): string {
         .kpi.alert  { border-left-color: var(--danger); }
         .kpi.accent { border-left-color: var(--warning); }
 
-        .kpi .label {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: .6875rem;
-            font-weight: 600;
-            color: var(--muted);
-            text-transform: uppercase;
-            letter-spacing: .05em;
-        }
-
+        .kpi .label { display: flex; align-items: center; gap: 6px; font-size: .6875rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
         .kpi .label .material-icons { font-size: 16px; }
-
-        .kpi .value {
-            font-size: 2rem;
-            font-weight: 700;
-            line-height: 1.15;
-            margin: 6px 0 2px;
-            font-variant-numeric: tabular-nums;
-        }
-
+        .kpi .value { font-size: 2rem; font-weight: 700; line-height: 1.15; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
         .kpi .sub { font-size: .75rem; color: var(--muted); }
         .kpi.alert .value { color: var(--danger); }
 
-        /* ---------- Analytics cards ---------- */
-        .grid-12 {
-            display: grid;
-            grid-template-columns: repeat(12, 1fr);
-            gap: 16px;
-            margin-bottom: 16px;
-        }
-
+        .grid-12 { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; margin-bottom: 16px; }
         .span-7 { grid-column: span 7; }
         .span-5 { grid-column: span 5; }
         .span-12 { grid-column: span 12; }
 
-        .card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            box-shadow: var(--shadow);
-            padding: 20px;
-            min-width: 0;
-        }
+        .card { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); padding: 20px; min-width: 0; }
 
-        .card-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-
-        .card-head h3 {
-            font-size: .8125rem;
-            font-weight: 600;
-            color: var(--text);
-            text-transform: uppercase;
-            letter-spacing: .05em;
-            margin: 0;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
+        .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+        .card-head h3 { font-size: .8125rem; font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: .05em; margin: 0; display: flex; align-items: center; gap: 8px; }
         .card-head h3 .material-icons { font-size: 18px; color: var(--primary); }
-
-        .card-head .link {
-            font-size: .8125rem;
-            font-weight: 500;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 2px;
-        }
-
+        .card-head .link { font-size: .8125rem; font-weight: 500; text-decoration: none; display: inline-flex; align-items: center; gap: 2px; }
         .card-head .link:hover { text-decoration: underline; }
         .card-head .link .material-icons { font-size: 16px; }
 
         .card-note { font-size: .75rem; color: var(--muted); margin: -8px 0 14px; }
 
-        /* Top activities (ranked list) */
         .rank-list { display: flex; flex-direction: column; }
-
-        .rank-row {
-            display: grid;
-            grid-template-columns: 28px minmax(130px, 1.1fr) 2fr 56px;
-            align-items: center;
-            gap: 12px;
-            padding: 9px 8px;
-            border-bottom: 1px solid var(--border);
-            color: inherit;
-            text-decoration: none;
-        }
-
+        .rank-row { display: grid; grid-template-columns: 28px minmax(130px, 1.1fr) 2fr 56px; align-items: center; gap: 12px; padding: 9px 8px; border-bottom: 1px solid var(--border); color: inherit; text-decoration: none; }
         .rank-row:last-child { border-bottom: none; }
         .rank-row:hover { background: #f7f8fa; }
-
-        .rank-num {
-            font-size: .8125rem;
-            font-weight: 700;
-            color: var(--muted);
-            text-align: center;
-        }
-
+        .rank-num { font-size: .8125rem; font-weight: 700; color: var(--muted); text-align: center; }
         .rank-row:first-child .rank-num { color: var(--primary); }
-
         .rank-name { font-size: .875rem; font-weight: 500; min-width: 0; }
         .rank-name small { display: block; font-size: .6875rem; font-weight: 500; color: var(--danger); }
-
         .rank-bar { height: 10px; background: var(--bg); }
         .rank-bar .fill { display: block; height: 100%; background: var(--primary); }
         .rank-row:first-child .rank-bar .fill { background: var(--primary-dark); }
+        .rank-count { text-align: right; font-weight: 600; font-size: .875rem; font-variant-numeric: tabular-nums; }
 
-        .rank-count {
-            text-align: right;
-            font-weight: 600;
-            font-size: .875rem;
-            font-variant-numeric: tabular-nums;
-        }
-
-        /* Role bars */
-        .role-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 12px;
-            font-size: .8125rem;
-        }
-
+        .role-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: .8125rem; }
         .role-row:last-child { margin-bottom: 0; }
-
         .role-row .role-name { flex: 0 0 76px; font-weight: 500; text-transform: capitalize; }
         .role-row .bar-track { flex: 1; height: 10px; background: var(--bg); overflow: hidden; }
         .role-row .bar-fill { height: 100%; }
         .role-row .role-count { flex: 0 0 40px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-        /* 7-day activity */
-        .activity-bars {
-            display: flex;
-            align-items: flex-end;
-            gap: 10px;
-            height: 150px;
-            padding-top: 8px;
-        }
-
-        .activity-bar-col {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 6px;
-            height: 100%;
-        }
-
+        .activity-bars { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding-top: 8px; }
+        .activity-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; }
         .activity-bar { flex: 1; width: 100%; display: flex; align-items: flex-end; }
-
-        .activity-bar .fill {
-            width: 100%;
-            background: #90caf9;
-            min-height: 2px;
-        }
-
+        .activity-bar .fill { width: 100%; background: #90caf9; min-height: 2px; }
         .activity-bar-col.today .fill { background: var(--primary); }
         .activity-bar-col .day { font-size: .6875rem; color: var(--muted); white-space: nowrap; }
         .activity-bar-col.today .day { color: var(--primary); font-weight: 700; }
         .activity-bar-col .count { font-size: .6875rem; font-weight: 600; }
 
-        /* Top users */
         .top-list { list-style: none; margin: 0; padding: 0; }
-
         .top-list li { border-bottom: 1px solid var(--border); }
         .top-list li:last-child { border-bottom: none; }
-
-        .top-list a {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            padding: 9px 4px;
-            font-size: .8125rem;
-            color: inherit;
-            text-decoration: none;
-        }
-
+        .top-list a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 4px; font-size: .8125rem; color: inherit; text-decoration: none; }
         .top-list a:hover { background: #f7f8fa; }
-
         .top-list .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
         .top-list .who .material-icons { font-size: 18px; color: var(--muted); flex-shrink: 0; }
         .top-list .who span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -610,86 +488,24 @@ $statusClassFor = function ($status): string {
 
         .empty-hint { font-size: .8125rem; color: var(--muted); font-style: italic; padding: 8px 0; margin: 0; }
 
-        /* ---------- Filters ---------- */
-        .filters {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: flex-end;
-            gap: 12px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            box-shadow: var(--shadow);
-            padding: 16px;
-            margin-bottom: 12px;
-        }
-
+        .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); padding: 16px; margin-bottom: 12px; }
         .filters .field { display: flex; flex-direction: column; gap: 6px; min-width: 150px; }
         .filters .field.grow { flex: 1; min-width: 220px; }
-
         .filters label { font-size: .75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-
-        .filters select,
-        .filters input[type="date"],
-        .filters input[type="search"],
-        .filters input[type="text"] {
-            font: inherit;
-            font-size: .875rem;
-            padding: 8px 12px;
-            border: 1px solid var(--border);
-            background: var(--surface);
-            color: var(--text);
-            width: 100%;
-        }
-
-        .filters select:focus,
-        .filters input:focus {
-            outline: none;
-            border-color: var(--primary);
-            box-shadow: 0 0 0 2px rgba(25,118,210,.2);
-        }
-
+        .filters select, .filters input[type="date"], .filters input[type="search"], .filters input[type="text"] { font: inherit; font-size: .875rem; padding: 8px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); width: 100%; }
+        .filters select:focus, .filters input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 2px rgba(25,118,210,.2); }
         .filters .filter-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-
-        .filters .clear {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            font-size: .875rem;
-            color: var(--muted);
-            text-decoration: none;
-            padding: 8px;
-        }
-
+        .filters .clear { display: inline-flex; align-items: center; gap: 4px; font-size: .875rem; color: var(--muted); text-decoration: none; padding: 8px; }
         .filters .clear:hover { background: var(--bg); }
         .filters .clear .material-icons { font-size: 18px; }
 
         .result-meta { font-size: .8125rem; color: var(--muted); margin: 0 0 8px; }
         .result-meta strong { color: var(--text); }
 
-        /* ---------- Tables ---------- */
-        .table-card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            box-shadow: var(--shadow);
-            overflow-x: auto;
-            margin-bottom: 16px;
-        }
+        .table-card { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); overflow-x: auto; margin-bottom: 16px; }
 
         table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
-
-        thead th {
-            text-align: left;
-            padding: 12px 16px;
-            font-size: .6875rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: .05em;
-            color: var(--muted);
-            border-bottom: 1px solid var(--border);
-            white-space: nowrap;
-            background: #f7f8fa;
-        }
-
+        thead th { text-align: left; padding: 12px 16px; font-size: .6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap; background: #f7f8fa; }
         tbody td { padding: 10px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
         tbody tr:last-child td { border-bottom: none; }
         tbody tr:hover { background: #f7f8fa; }
@@ -702,17 +518,7 @@ $statusClassFor = function ($status): string {
         .cell-link { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--muted); }
         .cell-link:hover { color: var(--primary); border-bottom-color: var(--primary); }
 
-        .badge {
-            display: inline-block;
-            font-size: .6875rem;
-            font-weight: 600;
-            padding: 2px 8px;
-            text-transform: capitalize;
-            white-space: nowrap;
-            background: #eceff1;
-            color: #546e7a;
-        }
-
+        .badge { display: inline-block; font-size: .6875rem; font-weight: 600; padding: 2px 8px; text-transform: capitalize; white-space: nowrap; background: #eceff1; color: #546e7a; }
         .badge.success { background: #e8f5e9; color: var(--success); }
         .badge.failure { background: #fdecea; color: var(--danger); }
         .badge.active  { background: #e8f5e9; color: var(--success); }
@@ -752,7 +558,6 @@ $statusClassFor = function ($status): string {
         </form>
     </header>
 
-    <!-- Tabs -->
     <div class="tabbar">
         <nav class="tabs" aria-label="Dashboard sections">
             <a href="index.php?section=overview" class="<?= $section === 'overview' ? 'active' : '' ?>" <?= $section === 'overview' ? 'aria-current="page"' : '' ?>>
@@ -780,7 +585,6 @@ $statusClassFor = function ($status): string {
 
 <?php if ($section === 'overview'): ?>
 
-        <!-- ============ OVERVIEW ============ -->
         <div class="page-head">
             <div>
                 <h2>Overview</h2>
@@ -793,7 +597,6 @@ $statusClassFor = function ($status): string {
             </div>
         </div>
 
-        <!-- KPIs -->
         <div class="kpi-grid">
             <div class="kpi">
                 <div class="label"><span class="material-icons" aria-hidden="true">group</span>Total Users</div>
@@ -828,7 +631,6 @@ $statusClassFor = function ($status): string {
             </div>
         </div>
 
-        <!-- Top activities (primary analytics) + roles -->
         <div class="grid-12">
             <section class="card span-7">
                 <div class="card-head">
@@ -848,8 +650,7 @@ $statusClassFor = function ($status): string {
                             $fails = (int) $a['failures'];
                             $pct   = ($count / $topActivityMax) * 100;
                         ?>
-                            <a class="rank-row" href="<?= $h($logsUrl(['log_q' => $a['action_name'], 'log_filter' => $range === 'all' ? 'all' : $range])) ?>"
-                               title="<?= $h($a['action_name']) ?>">
+                            <a class="rank-row" href="<?= $h($logsUrl(['log_q' => $a['action_name'], 'log_filter' => $range === 'all' ? 'all' : $range])) ?>" title="<?= $h($a['action_name']) ?>">
                                 <span class="rank-num"><?= $i + 1 ?></span>
                                 <span class="rank-name">
                                     <?= $h(prettyAction($a['action_name'])) ?>
@@ -889,7 +690,6 @@ $statusClassFor = function ($status): string {
             </section>
         </div>
 
-        <!-- Trend + top users -->
         <div class="grid-12">
             <section class="card span-7">
                 <div class="card-head">
@@ -936,7 +736,6 @@ $statusClassFor = function ($status): string {
             </section>
         </div>
 
-        <!-- Latest activity preview -->
         <section class="card span-12" style="padding-bottom: 8px;">
             <div class="card-head">
                 <h3><span class="material-icons" aria-hidden="true">schedule</span>Latest Activity</h3>
@@ -976,7 +775,6 @@ $statusClassFor = function ($status): string {
 
 <?php elseif ($section === 'activity-logs'): ?>
 
-        <!-- ============ ACTIVITY LOGS ============ -->
         <div class="page-head">
             <div>
                 <h2>Activity Logs</h2>
@@ -1089,7 +887,6 @@ $statusClassFor = function ($status): string {
 
 <?php elseif ($section === 'user-sessions'): ?>
 
-        <!-- ============ USER SESSIONS ============ -->
         <div class="page-head">
             <div>
                 <h2>User Sessions</h2>
@@ -1126,12 +923,13 @@ $statusClassFor = function ($status): string {
                         <th>Role</th>
                         <th>Session Start</th>
                         <th>Duration</th>
+                        <th style="text-align: right;">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="sessionBody">
                     <?php if (empty($sessions)): ?>
                         <tr class="empty-row">
-                            <td colspan="7"><span class="material-icons" aria-hidden="true">person_off</span>No active sessions right now.</td>
+                            <td colspan="8"><span class="material-icons" aria-hidden="true">person_off</span>No active sessions right now.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($sessions as $session): ?>
@@ -1151,10 +949,20 @@ $statusClassFor = function ($status): string {
                                         <span class="badge active">Active</span>
                                     <?php endif; ?>
                                 </td>
+                                <td style="text-align: right;">
+                                    <form method="POST" action="index.php?action=end_session" style="margin: 0;" onsubmit="return confirm('Are you sure you want to forcefully end this session?');">
+                                        <input type="hidden" name="csrf_token" value="<?= $h(generateCsrfToken()) ?>">
+                                        <input type="hidden" name="session_id" value="<?= $h($session['session_id']) ?>">
+                                        <button type="submit" class="btn danger small" title="Force End Session">
+                                            <span class="material-icons" aria-hidden="true">logout</span>
+                                            End
+                                        </button>
+                                    </form>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                         <tr class="empty-row" id="sessionEmpty" style="display: none;">
-                            <td colspan="7"><span class="material-icons" aria-hidden="true">search_off</span>No sessions match your search.</td>
+                            <td colspan="8"><span class="material-icons" aria-hidden="true">search_off</span>No sessions match your search.</td>
                         </tr>
                     <?php endif; ?>
                 </tbody>
