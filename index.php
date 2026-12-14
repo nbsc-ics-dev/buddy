@@ -9,9 +9,9 @@ if(isset($_SESSION['user_id'])){
     } else if ($role === 'manager') {
         header('Location: ' . BASE_URL . '/app/manager/index.php');
     } else if ($role === 'faculty') {
-        header('Location: ' . BASE_URL . '/app/faculty/index.php');
+        header('Location: ' . BASE_URL . '/faculty/index.php');
     } else {
-        header('Location: ' . BASE_URL . '/app/student/index.php');
+        header('Location: ' . BASE_URL . '/student/index.php');
     }
     exit;
 }
@@ -64,9 +64,9 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
             } else if ($role === 'manager') {
                 header('Location: ' . BASE_URL . '/app/manager/index.php');
             } else if ($role === 'faculty') {
-                header('Location: ' . BASE_URL . '/app/faculty/index.php');
+                header('Location: ' . BASE_URL . '/faculty');
             } else {
-                header('Location: ' . BASE_URL . '/app/student/index.php');
+                header('Location: ' . BASE_URL . '/student');
             }
             exit;
 
@@ -211,7 +211,6 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
             <ul class="brand-features">
                 <li><i class="material-icons">check</i> Track your curriculum and grades</li>
                 <li><i class="material-icons">check</i> Plan your next semester's subjects</li>
-                <li><i class="material-icons">check</i> Role-based access for students, faculty, and admins</li>
             </ul>
         </div>
 
