@@ -3,15 +3,21 @@ require_once 'config/config.php';
 
 // Redirect if already logged in
 if(isset($_SESSION['user_id'])){
+    // Check if they are stuck in the "must change password" state
+    if (isset($_SESSION['require_password_change']) && $_SESSION['require_password_change'] === 1) {
+        header('Location: ' . BASE_URL . '/auth/change-password.php');
+        exit;
+    }
+
     $role = $_SESSION['user_role'];
     if ($role === 'admin') {
         header('Location: ' . BASE_URL . '/app/admin/index.php');
     } else if ($role === 'manager') {
         header('Location: ' . BASE_URL . '/app/manager/index.php');
     } else if ($role === 'faculty') {
-        header('Location: ' . BASE_URL . '/faculty/index.php');
+        header('Location: ' . BASE_URL . '/faculty');
     } else {
-        header('Location: ' . BASE_URL . '/student/index.php');
+        header('Location: ' . BASE_URL . '/student');
     }
     exit;
 }
@@ -41,22 +47,18 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
     $error = 'Invalid login credentials';
 
     if ($login==='' || $password ===''){
-        
-        // Log incomplete login attempt
-        logActivity(
-            $pdo,
-            null,
-            $login,
-            'login',
-            'failed'
-        );
-
+        logActivity($pdo, null, $login, 'login', 'failed');
     } else {
-
         $result = loginUser($pdo, $login, $password);
 
         if ($result === true) {
             
+            // INTERCEPT: Check if they need to change password
+            if (isset($_SESSION['require_password_change']) && $_SESSION['require_password_change'] === 1) {
+                header('Location: ' . BASE_URL . '/auth/change-password.php');
+                exit;
+            }
+
             $role = $_SESSION['user_role'];
 
             if ($role === 'admin') {
@@ -64,27 +66,21 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
             } else if ($role === 'manager') {
                 header('Location: ' . BASE_URL . '/app/manager/index.php');
             } else if ($role === 'faculty') {
-                header('Location: ' . BASE_URL . '/faculty');
+                header('Location: ' . BASE_URL . '/app/faculty/index.php');
             } else {
-                header('Location: ' . BASE_URL . '/student');
+                header('Location: ' . BASE_URL . '/app/student/index.php');
             }
             exit;
 
         } elseif ($result === 'active_session') {
-
             $error = 'This account is already logged in on another device';
-
         } elseif ($result === 'unverified') {
-
             $error = 'Your account is pending admin verification. Please contact an administrator.';
-
         } else {
-
             $error = 'Invalid Login Credentials';
         }
     }
 }
-
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -190,14 +186,11 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
 <body>
 
 <div class="login-layout">
-
-    <!-- BRAND -->
     <div class="brand-panel">
         <div class="brand-logo">
             <div class="brand-logo-mark"><?= strtoupper(substr($appName, 0, 1)) ?></div>
             <div class="brand-logo-name"><?= htmlspecialchars($appName) ?></div>
         </div>
-
         <div class="brand-content">
             <span class="brand-eyebrow">Student &amp; Faculty Portal</span>
             <h1 class="brand-headline">
@@ -211,9 +204,9 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
             <ul class="brand-features">
                 <li><i class="material-icons">check</i> Track your curriculum and grades</li>
                 <li><i class="material-icons">check</i> Plan your next semester's subjects</li>
+                <li><i class="material-icons">check</i> Role-based access for students, faculty, and admins</li>
             </ul>
         </div>
-
         <div class="brand-footer">
             <div><div class="brand-stat-value">Curriculum</div><div class="brand-stat-label">Plan</div></div>
             <div><div class="brand-stat-value">Schedules</div><div class="brand-stat-label">Manage</div></div>
@@ -221,7 +214,6 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
         </div>
     </div>
 
-    <!-- FORM -->
     <div class="form-panel">
         <div class="form-container">
             <div class="form-header">
@@ -278,7 +270,6 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
                 </button>
             </form>
 
-            <!-- Google Login Section -->
             <div class="form-divider">Student or faculty?</div>
             <a href="<?= htmlspecialchars($authUrl) ?>" class="sso-btn">
                 <i class="material-icons">school</i>
