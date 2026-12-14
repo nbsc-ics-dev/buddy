@@ -66,9 +66,9 @@ if($_SERVER['REQUEST_METHOD'] === 'POST'){
             } else if ($role === 'manager') {
                 header('Location: ' . BASE_URL . '/app/manager/index.php');
             } else if ($role === 'faculty') {
-                header('Location: ' . BASE_URL . '/app/faculty/index.php');
+                header('Location: ' . BASE_URL . '/faculty');
             } else {
-                header('Location: ' . BASE_URL . '/app/student/index.php');
+                header('Location: ' . BASE_URL . '/student');
             }
             exit;
 
