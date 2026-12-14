@@ -46,8 +46,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_import'])) {
                 $course     = trim($data[4]);
                 $email      = trim($data[5]);
 
-                // Auto-generate Username from First Name
-                $username = strtolower($firstName);
+                // Auto-generate Username from Student School ID
+                $username = strtolower($schoolId);
 
                 $stmtStudent->execute([$schoolId, $lastName, $firstName, $middleName, $course]);
                 $studentId = (int)$pdo->lastInsertId();
@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_import'])) {
             header('Location: students.php'); exit;
         } catch (PDOException $e) {
             $pdo->rollBack();
-            $_SESSION['alert'] = ($e->errorInfo[1] === 1062) ? 'Import failed: Duplicate School ID, Email, or Username (First Name) found.' : 'Import failed: Database error.';
+            $_SESSION['alert'] = ($e->errorInfo[1] === 1062) ? 'Import failed: Duplicate School ID, Email, or Username found.' : 'Import failed: Database error.';
             header('Location: import-students.php'); exit;
         }
     } else {
@@ -116,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['preview_import'])) {
             }
             
             // Inject auto-generated username and password for preview
-            // Note: First Name is now at index 2 ($data[2])
-            $data[6] = strtolower($data[2]); // Username from First Name
+            // Username is now based on School ID ($data[0])
+            $data[6] = strtolower($data[0]); // Username from School ID
             $data[7] = 'password123';        // Password
             
             $previewData[] = $data;
@@ -146,7 +146,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['preview_import'])) {
     <?php if ($previewData === null): ?>
         <h2>Step 1: Upload CSV</h2>
         <p>Format: <strong>student_school_id, student_last_name, student_first_name, student_middle_name, student_course, user_email</strong></p>
-        <p><em>Note: Username is auto-generated from the First Name, and password defaults to 'password123'. Middle name can be left blank.</em></p>
+        <p><em>Note: Username is auto-generated from the Student School ID, and password defaults to 'password123'. Middle name can be left blank.</em></p>
         <form method="POST" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
             <p><input type="file" name="csv_file" accept=".csv" required></p>
